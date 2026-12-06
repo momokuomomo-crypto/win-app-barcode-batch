@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Microsoft Store 提出用 MSIX の雛形（win-app-csv-encoding-fix と同じ方式）。
+
+  【仮置き・差し替え必須】Identity の Name と Publisher はプレースホルダ。
+  Partner Center で製品を作成したあと、「製品ID」ページの値
+  （Package/Identity/Name と Package/Identity/Publisher）に差し替えること。
+  差し替えずに提出すると認定で落ちる。
+
+  パッケージ化: powershell -ExecutionPolicy Bypass -File packaging\pack-msix.ps1
+  ストア提出用は署名しない（ストアが署名する）。ローカル検証は -SelfSign を付ける。
+  Version は再パッケージのたびに上げる。
+-->
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities">
+
+  <Identity
+    Name="PLACEHOLDER.PackageName"
+    Publisher="CN=PLACEHOLDER-PUBLISHER"
+    Version="0.1.0.0"
+    ProcessorArchitecture="x64" />
+
+  <Properties>
+    <DisplayName>バーコード一括生成（JAN・Code128）</DisplayName>
+    <PublisherDisplayName>mokuo</PublisherDisplayName>
+    <Logo>Assets\StoreLogo.png</Logo>
+  </Properties>
+
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.17763.0" MaxVersionTested="10.0.22621.0" />
+  </Dependencies>
+
+  <Resources>
+    <Resource Language="ja-JP" />
+  </Resources>
+
+  <Applications>
+    <Application Id="BarcodeBatch" Executable="win-app-barcode-batch.exe" EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements
+        DisplayName="バーコード一括生成（JAN・Code128）"
+        Description="CSVのコード列からJAN-13／JAN-8／Code128のバーコードを一括生成し、ラベル印刷用レイアウトを作ります。ファイル内容を外部送信せず、PC内だけで処理します。"
+        BackgroundColor="transparent"
+        Square150x150Logo="Assets\Square150x150Logo.png"
+        Square44x44Logo="Assets\Square44x44Logo.png" />
+    </Application>
+  </Applications>
+
+  <Capabilities>
+    <rescap:Capability Name="runFullTrust" />
+  </Capabilities>
+</Package>

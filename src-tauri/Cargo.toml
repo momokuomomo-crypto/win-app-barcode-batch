@@ -1,0 +1,20 @@
+[package]
+name = "win-app-barcode-batch"
+version = "0.1.0"
+description = "CSVのコード列からJAN/Code128バーコードを一括生成する"
+authors = ["mokuo"]
+edition = "2021"
+
+[lib]
+name = "win_app_barcode_batch_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+tauri-plugin-fs = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

@@ -1,0 +1,14 @@
+{
+  "name": "win-app-barcode-batch",
+  "version": "0.1.0",
+  "private": true,
+  "description": "CSVのコード列からJAN/Code128バーコードを一括生成するWindowsアプリ",
+  "scripts": {
+    "prepare-web": "node scripts/prepare-web.mjs",
+    "tauri": "tauri",
+    "test": "node --test test/core.test.js"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.11.4"
+  }
+}

@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>バーコード一括生成（JAN・Code128）</title>
+<link rel="manifest" href="manifest.webmanifest">
+<style>
+  body { font-family: "Noto Sans CJK JP", sans-serif; margin: 16px; background: #f4f6f8; color: #222; }
+  h1 { font-size: 20px; }
+  .panel { background: #fff; border: 1px solid #ccd; border-radius: 8px; padding: 12px; margin-bottom: 12px; }
+  #drop { border: 2px dashed #1f7ae0; border-radius: 8px; padding: 24px; text-align: center; background: #fff; cursor: pointer; }
+  #drop.over { background: #e8f2fd; }
+  label { margin-right: 12px; }
+  select, input[type="number"] { padding: 4px; }
+  button { padding: 8px 16px; background: #1f7ae0; color: #fff; border: 0; border-radius: 6px; cursor: pointer; }
+  .warn { color: #a33; white-space: pre-line; }
+  .note { color: #555; font-size: 13px; }
+  table.preview { border-collapse: collapse; background: #fff; }
+  table.preview td, table.preview th { border: 1px solid #ccd; padding: 4px 8px; font-size: 13px; }
+  table.preview svg { width: 140px; height: 28px; }
+
+  /* 印刷用ラベルシート */
+  #sheets { display: none; }
+  .sheet { position: relative; width: 210mm; height: 297mm; background: #fff; }
+  .label-cell { position: absolute; box-sizing: border-box; padding: 2mm 3mm; overflow: hidden;
+    font-family: "Noto Sans CJK JP", sans-serif; text-align: center; }
+  .label-cell svg { width: 100%; height: 55%; }
+  .label-code { font-size: 9pt; letter-spacing: 1px; line-height: 1.1; }
+  .label-name { font-size: 8.5pt; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .label-sub { font-size: 8pt; color: #333; line-height: 1.1; }
+
+  @media print {
+    body { margin: 0; background: #fff; }
+    .no-print { display: none !important; }
+    #sheets { display: block; }
+    .sheet { page-break-after: always; }
+    .sheet:last-child { page-break-after: auto; }
+    @page { size: A4; margin: 0; }
+  }
+  @media screen {
+    #sheets.show { display: block; }
+    .sheet { border: 1px solid #999; margin-bottom: 12px; }
+    .label-cell { outline: 1px dashed #bbb; }
+  }
+</style>
+</head>
+<body>
+<div class="no-print">
+  <h1>バーコード一括生成（JAN・Code128）</h1>
+  <p class="note">CSVのコード列から、JAN-13／JAN-8／Code128のバーコードを一括生成してラベル印刷用レイアウトを作ります。ファイル内容を外部送信せず、PC内だけで処理します。元のファイルは変更されません。</p>
+
+  <div id="drop">CSVファイルをここにドラッグ＆ドロップ<br>またはクリックしてファイルを選ぶ（.csv / .tsv / .txt、50MBまで）</div>
+  <input type="file" id="file" accept=".csv,.tsv,.txt" hidden>
+  <p id="status"></p>
+  <p id="warnings" class="warn"></p>
+
+  <div class="panel" id="settings" hidden>
+    <div>
+      <label>文字コード
+        <select id="encoding">
+          <option value="shift_jis">Shift_JIS</option>
+          <option value="utf-8">UTF-8</option>
+          <option value="euc-jp">EUC-JP</option>
+          <option value="utf-16le">UTF-16LE</option>
+          <option value="utf-16be">UTF-16BE</option>
+        </select>
+      </label>
+      <label>バーコードの種類
+        <select id="type">
+          <option value="auto">自動（桁数で判定）</option>
+          <option value="jan13">JAN-13</option>
+          <option value="jan8">JAN-8</option>
+          <option value="code128">Code128</option>
+        </select>
+      </label>
+    </div>
+    <div style="margin-top:8px">
+      <label>コードの列 <select id="col-code"></select></label>
+      <label>商品名の列 <select id="col-name"></select></label>
+      <label>価格・備考の列 <select id="col-sub"></select></label>
+    </div>
+    <div style="margin-top:8px">
+      <label>ラベルシート <select id="spec"></select></label>
+      <label>同じコードの枚数 <input type="number" id="copies" value="1" min="1" max="100" style="width:64px"></label>
+      <label>開始位置（使いかけシート用、1から） <input type="number" id="start" value="1" min="1" style="width:64px"></label>
+    </div>
+    <div style="margin-top:12px">
+      <button id="render">レイアウトを作る</button>
+      <button id="print">印刷する（PDF保存もここから）</button>
+    </div>
+    <p class="note">JAN-13は12桁ならチェックデジットを自動で付けます（13桁は検証します）。JAN-8も同様です。印刷時は「A4・余白なし・倍率100%」を選んでください。実際のシート寸法はメーカーにより異なるため、初回は普通紙で試し刷りして位置を確認してください。</p>
+    <div id="preview"></div>
+  </div>
+</div>
+
+<div id="sheets"></div>
+
+<script src="core.js"></script>
+<script>
+(function () {
+  var core = window.BarcodeBatchCore;
+  var bytes = null, headers = [], dataRows = [];
+
+  var specSel = document.getElementById('spec');
+  Object.keys(core.LABEL_SPECS).forEach(function (id) {
+    var o = document.createElement('option');
+    o.value = id; o.textContent = core.LABEL_SPECS[id].label;
+    specSel.appendChild(o);
+  });
+  specSel.value = '24';
+
+  var drop = document.getElementById('drop');
+  var fileInput = document.getElementById('file');
+  drop.addEventListener('click', function () { fileInput.click(); });
+  drop.addEventListener('dragover', function (e) { e.preventDefault(); drop.classList.add('over'); });
+  drop.addEventListener('dragleave', function () { drop.classList.remove('over'); });
+  drop.addEventListener('drop', function (e) {
+    e.preventDefault(); drop.classList.remove('over');
+    if (e.dataTransfer.files.length) loadFile(e.dataTransfer.files[0]);
+  });
+  fileInput.addEventListener('change', function () {
+    if (fileInput.files.length) loadFile(fileInput.files[0]);
+  });
+
+  function setStatus(msg) { document.getElementById('status').textContent = msg; }
+  function setWarnings(msg) { document.getElementById('warnings').textContent = msg; }
+
+  function loadFile(file) {
+    setWarnings('');
+    if (file.size > core.MAX_FILE_BYTES) { setWarnings('ファイルが大きすぎます（50MBまで）'); return; }
+    file.arrayBuffer().then(function (buf) {
+      bytes = new Uint8Array(buf);
+      if (core.isProbablyBinary(bytes)) { setWarnings('テキストファイルではないようです'); return; }
+      var det = core.detectEncoding(bytes);
+      document.getElementById('encoding').value = det.encoding;
+      parseAndSetup();
+    }).catch(function () { setWarnings('ファイルを読み込めませんでした'); });
+  }
+
+  function fillColumnSelect(id, allowNone) {
+    var sel = document.getElementById(id);
+    sel.innerHTML = '';
+    if (allowNone) {
+      var none = document.createElement('option');
+      none.value = '-1'; none.textContent = '（なし）';
+      sel.appendChild(none);
+    }
+    headers.forEach(function (h, i) {
+      var o = document.createElement('option');
+      o.value = String(i); o.textContent = h || ('列' + (i + 1));
+      sel.appendChild(o);
+    });
+  }
+
+  function parseAndSetup() {
+    var enc = document.getElementById('encoding').value;
+    var text = core.decode(bytes, enc);
+    var rows = core.parseCsv(text);
+    if (rows.length < 2) { setWarnings('見出し行とデータ行があるCSVが必要です'); return; }
+    headers = rows[0]; dataRows = rows;
+    fillColumnSelect('col-code', false);
+    fillColumnSelect('col-name', true);
+    fillColumnSelect('col-sub', true);
+    var m = core.findColumnMapping(headers);
+    if (m.code >= 0) document.getElementById('col-code').value = String(m.code);
+    document.getElementById('col-name').value = String(m.name);
+    document.getElementById('col-sub').value = String(m.sub);
+    document.getElementById('settings').hidden = false;
+    setStatus('読み込みました：' + (rows.length - 1) + '行');
+    render();
+  }
+
+  document.getElementById('encoding').addEventListener('change', function () { if (bytes) parseAndSetup(); });
+  ['col-code', 'col-name', 'col-sub', 'type', 'spec', 'copies', 'start'].forEach(function (id) {
+    document.getElementById(id).addEventListener('change', render);
+  });
+  document.getElementById('render').addEventListener('click', render);
+  document.getElementById('print').addEventListener('click', function () { window.print(); });
+
+  function currentMapping() {
+    return {
+      code: Number(document.getElementById('col-code').value),
+      name: Number(document.getElementById('col-name').value),
+      sub: Number(document.getElementById('col-sub').value)
+    };
+  }
+
+  function render() {
+    if (!dataRows.length) return;
+    var preview = document.getElementById('preview');
+    var sheetsEl = document.getElementById('sheets');
+    preview.innerHTML = ''; sheetsEl.innerHTML = '';
+    setWarnings('');
+    var result;
+    try {
+      result = core.buildLabels(dataRows, {
+        mapping: currentMapping(),
+        type: document.getElementById('type').value,
+        copies: Math.max(1, Math.min(100, Number(document.getElementById('copies').value) || 1))
+      });
+    } catch (e) {
+      setWarnings(e.message);
+      return;
+    }
+    if (result.errors.length) {
+      setWarnings(result.errors.slice(0, 10).map(function (x) {
+        return x.rowNumber + '行目: ' + x.error;
+      }).join('\n') + (result.errors.length > 10 ? '\n…ほか' + (result.errors.length - 10) + '件' : ''));
+    }
+    setStatus('バーコード ' + result.labels.length + '枚を作成（エラー ' + result.errors.length + '件）');
+
+    // 画面プレビュー（先頭20件）
+    var table = document.createElement('table');
+    table.className = 'preview';
+    result.labels.slice(0, 20).forEach(function (l) {
+      var tr = document.createElement('tr');
+      var tdBar = document.createElement('td');
+      tdBar.innerHTML = core.modulesToSvg(l.modules, { height: 28 });
+      var tdCode = document.createElement('td');
+      tdCode.textContent = l.code + (l.addedCheckDigit ? '（チェックデジット付加）' : '');
+      var tdName = document.createElement('td');
+      tdName.textContent = l.name;
+      tr.appendChild(tdBar); tr.appendChild(tdCode); tr.appendChild(tdName);
+      table.appendChild(tr);
+    });
+    preview.appendChild(table);
+
+    // 印刷用シート
+    var spec = core.LABEL_SPECS[document.getElementById('spec').value];
+    var start = Number(document.getElementById('start').value) || 1;
+    var pages = core.paginate(result.labels, spec, start);
+    pages.forEach(function (page) {
+      var sheet = document.createElement('div');
+      sheet.className = 'sheet';
+      page.forEach(function (l, idx) {
+        if (!l) return;
+        var pos = core.cellPosition(spec, idx);
+        var cell = document.createElement('div');
+        cell.className = 'label-cell';
+        cell.style.left = pos.leftMm + 'mm';
+        cell.style.top = pos.topMm + 'mm';
+        cell.style.width = spec.labelWidthMm + 'mm';
+        cell.style.height = spec.labelHeightMm + 'mm';
+        var svg = core.modulesToSvg(l.modules, { height: 40 });
+        var html = svg +
+          '<div class="label-code">' + core.escapeHtml(l.code) + '</div>';
+        if (l.name) html += '<div class="label-name">' + core.escapeHtml(l.name) + '</div>';
+        if (l.sub) html += '<div class="label-sub">' + core.escapeHtml(l.sub) + '</div>';
+        cell.innerHTML = html;
+        sheet.appendChild(cell);
+      });
+      sheetsEl.appendChild(sheet);
+    });
+    sheetsEl.classList.add('show');
+  }
+
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('sw.js').catch(function () {});
+  }
+})();
+</script>
+</body>
+</html>
