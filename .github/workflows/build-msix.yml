@@ -1,0 +1,63 @@
+name: Build MSIX
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'index.html'
+      - 'core.js'
+      - 'src-tauri/**'
+      - 'packaging/**'
+      - 'package.json'
+      - '.github/workflows/build-msix.yml'
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Install frontend dependencies
+        run: npm install
+
+      - name: Run tests
+        run: node --test test/core.test.js
+
+      - name: Generate icons
+        run: npx tauri icon icon-1024.png
+
+      - name: Build Tauri app (no bundle)
+        run: npx tauri build --no-bundle
+
+      - name: Pack MSIX
+        shell: pwsh
+        run: ./packaging/pack-msix.ps1
+
+      - name: Capture screenshot (1366x768)
+        shell: pwsh
+        run: |
+          $edge = 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
+          if (-not (Test-Path $edge)) { $edge = 'C:\Program Files\Microsoft\Edge\Application\msedge.exe' }
+          $url = 'file:///' + ((Resolve-Path 'index.html').Path -replace '\\','/')
+          & $edge --headless=new --disable-gpu --window-size=1366,768 --screenshot="$PWD\screenshot-1366x768.png" $url
+
+      - name: Upload screenshot artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: BarcodeBatch-screenshot
+          path: screenshot-1366x768.png
+          if-no-files-found: warn
+
+      - name: Upload MSIX artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: BarcodeBatch-msix
+          path: '*.msix'
+          if-no-files-found: error
